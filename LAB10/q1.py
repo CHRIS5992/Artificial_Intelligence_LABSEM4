@@ -1,125 +1,104 @@
 import numpy as np
-import pandas as pd
+import time
 
-data = pd.read_csv("Assignment-10\cities.csv")
-X = data.values
-
-def compute_cost(X, centers):
-    cost = 0
-    for x in X:
-        dists = np.sum((centers - x) ** 2, axis=1)
-        cost += np.min(dists)
-    return cost
-
-
-def assign_clusters(X, centers):
-    clusters = []
-    for x in X:
-        dists = np.sum((centers - x) ** 2, axis=1)
-        clusters.append(np.argmin(dists))
-    return np.array(clusters)
-
-
-def kmeans_gradient_descent(X, k=3, max_iters=100):
-    np.random.seed(42)
-    centers = X[np.random.choice(len(X), k, replace=False)]
-
-    for _ in range(max_iters):
-        clusters = assign_clusters(X, centers)
-
-        new_centers = []
-        for i in range(k):
-            points = X[clusters == i]
-            if len(points) > 0:
-                new_centers.append(np.mean(points, axis=0))
-            else:
-                new_centers.append(centers[i])
-
-        new_centers = np.array(new_centers)
-
-        if np.allclose(centers, new_centers):
-            break
-
-        centers = new_centers
-
-    return centers, compute_cost(X, centers)
-
-
-def newton_method(X, k=3, max_iters=10):
-    np.random.seed(42)
-    centers = X[np.random.choice(len(X), k, replace=False)]
-
-    for _ in range(max_iters):
-        clusters = assign_clusters(X, centers)
-
-        new_centers = []
-
-        for i in range(k):
-            points = X[clusters == i]
-
-            if len(points) == 0:
-                new_centers.append(centers[i])
-                continue
-
-            grad = 2 * (len(points) * centers[i] - np.sum(points, axis=0))
-            hessian = 2 * len(points) * np.eye(2)
-
-            update = np.linalg.inv(hessian).dot(grad)
-            new_center = centers[i] - update
-
-            new_centers.append(new_center)
-
-        new_centers = np.array(new_centers)
-
-        if np.allclose(centers, new_centers):
-            break
-
-        centers = new_centers
-
-    return centers, compute_cost(X, centers)
-
+# ---------------- DATA ----------------
+cities = np.array([
+    [0.046, 4.006], [-0.454, -0.706], [0.181, 5.769], [0.739, 4.741],
+    [-0.11, 5.179], [-0.235, 0.271], [-0.265, 5.257], [0.148, 5.131],
+    [0.458, 5.164], [5.104, 4.02], [-0.117, -0.117], [0.034, -0.712],
+    [-0.351, 4.836], [5.515, 5.466], [-0.301, 0.926], [5.411, 4.39],
+    [-0.196, 4.268], [5.166, 5.488], [0.181, 4.677], [4.58, 4.845],
+    [0.121, -0.957], [-0.272, 0.055], [0.79, 0.384], [-0.506, 0.157],
+    [0.049, 5.484], [0.003, 4.883], [-0.232, -0.233], [-0.3, -0.146],
+    [-0.862, -0.281], [4.76, 4.907], [5.406, 5.678], [4.964, 5.502],
+    [5.172, 4.118], [-0.018, 5.782], [-1.31, 5.411], [4.942, 4.849],
+    [-0.007, -0.529], [5.369, 5.086], [4.261, 4.64], [-0.404, 4.749],
+    [4.447, 4.402], [0.733, -0.113], [4.336, 5.098], [5.162, 4.807],
+    [4.662, 5.306], [0.044, 4.85], [4.77, 5.529], [-0.575, 0.188],
+    [0.248, -0.069], [0.324, 0.762]
+])
 
 k = 3
 
-centers_gd, cost_gd = kmeans_gradient_descent(X, k)
-centers_newton, cost_newton = newton_method(X, k)
+# ---------------- HELPERS ----------------
+def assign_clusters(cities, centers):
+    distances = np.linalg.norm(cities[:, None] - centers, axis=2)
+    return np.argmin(distances, axis=1)
 
-print("Gradient Descent (First Order Method):")
-print("Optimal Airport Locations:\n", centers_gd)
-print("Total Sum of Squared Distances:", cost_gd)
+def compute_cluster_ssd(cities, centers, labels):
+    ssd_list = []
+    for i in range(len(centers)):
+        pts = cities[labels == i]
+        ssd = np.sum((pts - centers[i])**2)
+        ssd_list.append(ssd)
+    return ssd_list
 
-print("\nJustification = ")
-print("-> This method minimizes the objective function using first-order derivatives.")
-print("-> Setting gradient = 0 gives center = mean of assigned cities.")
-print("-> Hence, each airport is placed at centroid of its cluster.\n")
+# ---------------- GRADIENT DESCENT ----------------
+def gradient_descent(cities, k, lr=0.1, max_iter=100, tol=1e-4):
+    centers = cities[np.random.choice(len(cities), k, replace=False)]
+    start = time.time()
 
-print()
+    for it in range(max_iter):
+        old_centers = centers.copy()
+        labels = assign_clusters(cities, centers)
 
-print("Newton-Raphson Method (Second Order Method):")
-print("Optimal Airport Locations:\n", centers_newton)
-print("Total Sum of Squared Distances:", cost_newton)
+        for i in range(k):
+            pts = cities[labels == i]
+            if len(pts) > 0:
+                grad = 2 * (centers[i] - np.mean(pts, axis=0))
+                centers[i] -= lr * grad
 
-print("\nJustification = ")
-print("-> This method uses both gradient and Hessian (second derivative).")
-print("-> Hessian is constant since function is quadratic.")
-print("-> Newton update directly reaches optimal mean in fewer iterations.\n")
+        if np.linalg.norm(centers - old_centers) < tol:
+            break
 
-print()
-print()
-print("COMPARISON = ")
+    end = time.time()
 
-if abs(cost_gd - cost_newton) < 1e-5:
-    print("-> Both methods give SAME optimal cost.")
-    print("-> This proves global minimum is reached.")
+    labels = assign_clusters(cities, centers)
+    ssd_list = compute_cluster_ssd(cities, centers, labels)
 
-if cost_newton <= cost_gd:
-    print("-> Newton method converges faster due to second-order information.")
-else:
-    print("-> Gradient method is simpler but may take more iterations.")
+    return centers, labels, ssd_list, sum(ssd_list), it+1, end-start
 
+# ---------------- NEWTON METHOD ----------------
+def newton_method(cities, k, max_iter=10, tol=1e-4):
+    centers = cities[np.random.choice(len(cities), k, replace=False)]
+    start = time.time()
 
-print()
-print("\nFINAL CONCLUSION = ")
-print("-> Optimal airport locations are chosen such that total squared distance is minimized.")
-print("-> This ensures efficient accessibility for all cities in Surat.")
-print("-> Both methods are valid, but Newton method is faster, while Gradient method is simpler.")
+    for it in range(max_iter):
+        old_centers = centers.copy()
+        labels = assign_clusters(cities, centers)
+
+        for i in range(k):
+            pts = cities[labels == i]
+            if len(pts) > 0:
+                # Newton update → directly mean
+                centers[i] = np.mean(pts, axis=0)
+
+        if np.linalg.norm(centers - old_centers) < tol:
+            break
+
+    end = time.time()
+
+    labels = assign_clusters(cities, centers)
+    ssd_list = compute_cluster_ssd(cities, centers, labels)
+
+    return centers, labels, ssd_list, sum(ssd_list), it+1, end-start
+
+# ---------------- RUN ----------------
+gd_centers, gd_labels, gd_ssd_list, gd_total, gd_iter, gd_time = gradient_descent(cities, k)
+nr_centers, nr_labels, nr_ssd_list, nr_total, nr_iter, nr_time = newton_method(cities, k)
+
+# ---------------- PRINT OUTPUT ----------------
+print(f"\n--- Gradient Descent (First Order) (Converged in {gd_iter} iterations) ---")
+for i in range(k):
+    print(f"  Airport {i+1}: ({gd_centers[i][0]:.3f}, {gd_centers[i][1]:.3f})  |  Cities: {np.sum(gd_labels==i)}  |  SSD: {gd_ssd_list[i]:.3f}")
+print(f"  Total SSD: {gd_total:.3f}")
+
+print(f"\n--- Newton Raphson (Second Order / Hessian) (Converged in {nr_iter} iterations) ---")
+for i in range(k):
+    print(f"  Airport {i+1}: ({nr_centers[i][0]:.3f}, {nr_centers[i][1]:.3f})  |  Cities: {np.sum(nr_labels==i)}  |  SSD: {nr_ssd_list[i]:.3f}")
+print(f"  Total SSD: {nr_total:.3f}")
+
+print("\n--- Comparison ---")
+print("  Method                              Iterations    Total SSD   Time (s)")
+print(f"  Gradient Descent                    {gd_iter:10d}    {gd_total:10.3f}    {gd_time:8.3f}")
+print(f"  Newton Raphson                     {nr_iter:10d}    {nr_total:10.3f}    {nr_time:8.3f}")
